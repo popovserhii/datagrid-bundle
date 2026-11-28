@@ -13,7 +13,9 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 use UnexpectedValueException;
 use ZfcDatagrid\DataSource\AbstractDataSource;
 
-/** Forwards the grid's final conditions and returns remote rows unchanged. */
+/**
+ * Forwards the grid's final conditions and returns remote rows unchanged.
+ */
 class Remote extends AbstractDataSource
 {
     private const LISTING_TYPE = 'application/vnd.timebase.grid-list+json';
