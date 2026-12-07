@@ -52,7 +52,9 @@ return static function (ContainerConfigurator $configurator) {
             $sourceDir . '/Resources/',
             $sourceDir . '/Column/',
             $sourceDir . '/DataSource/',
+            $sourceDir . '/Factory/GridAbstractFactory.php',
             $sourceDir . '/PopovDatagridBundle.php',
+            $sourceDir . '/GridFilterProjection.php',
         ])
     ;
 
