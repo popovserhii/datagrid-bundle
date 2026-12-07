@@ -15,9 +15,7 @@
 
 namespace Popov\DatagridBundle\Column;
 
-use Doctrine\ORM\Query\Expr;
-use InvalidArgumentException;
-use Laminas\Db\Sql\Expression;
+use Popov\DatagridBundle\Column\Formatter\NestedColumnFormatter;
 use Popov\DatagridBundle\Type\JsonObject;
 use RuntimeException;
 use ZfcDatagrid\Column;
@@ -45,7 +43,38 @@ class ObjectColumn extends Column\Select
 
     private array $sqlAliases = [];
 
-    /** Override the SQL qualifier for fields of this object. */
+    private ?NestedColumnFormatter $nestedFormatter = null;
+
+    public function hasFormatters(): bool
+    {
+        return parent::hasFormatters() || $this->hasNestedFormatters();
+    }
+
+    public function getFormatters(): array
+    {
+        $formatters = parent::getFormatters();
+
+        if ($this->hasNestedFormatters()) {
+            array_unshift($formatters, $this->nestedFormatter ??= new NestedColumnFormatter());
+        }
+
+        return $formatters;
+    }
+
+    private function hasNestedFormatters(): bool
+    {
+        foreach ($this->getColumns() as $column) {
+            if ($column->hasFormatters()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Override the SQL qualifier for fields of this object.
+     */
     public function setSqlAlias(string $source, string $alias): self
     {
         $this->sqlAliases[$source] = $alias;
@@ -113,60 +142,24 @@ class ObjectColumn extends Column\Select
 
     public function getSelectPart1()
     {
-        return $this->getSelectExpression();
-    }
-
-    /** Wrap the completed JSON in the selected query language. */
-    protected function getSelectExpression(): Expression|Expr\Select
-    {
-        [$sql, $doctrine] = $this->buildJson();
-
-        return $doctrine ? new Expr\Select($sql) : new Expression($sql);
-    }
-
-    public function buildSqlJson()
-    {
-        [$sql, $doctrine] = self::buildJson();
-        if ($doctrine) {
-            throw new InvalidArgumentException('Doctrine expressions cannot be rendered as Laminas SQL.');
-        }
-
-        return $sql;
+        return JsonExpression::wrap($this->buildJson(...));
     }
 
     /**
-     * Build JSON from the configured Select sources and keys.
-     *
-     * @todo Move Select source handling to zfc-datagrid.
+     * Build the JSON object from the fields declared on this column.
      */
-    protected function buildJson(): array
+    protected function buildJson(callable $expressionText): string
     {
         $fields = [];
         $identity = null;
-        $doctrine = false;
 
         foreach ($this->getColumns() as $column) {
-            [$entityName, $fieldName] = $this->getUniqueParts($column);
+            [$entityName, $fieldName] = array_pad(explode('_', rtrim($column->getUniqueId(), '_'), 2), 2, '');
             if ($identity === null && ($entityName === '' || $fieldName === '')) {
                 throw new RuntimeException('The first nested column must have an ID such as customer_id or project_id.');
             }
 
-            $source = $column->getSelectPart1();
-            if (is_string($source)) {
-                $field = $column->getSelectPart2();
-                if ($field != '') {
-                    $source = ($this->sqlAliases[$source] ?? $source) . '.' . $field;
-                }
-            } elseif ($source instanceof Expression) {
-                $source = $source->getExpression();
-                if ($column instanceof self) {
-                    $source = "JSON_EXTRACT($source, '$')";
-                }
-            } else {
-                $doctrine = $doctrine || $source instanceof Expr\Select || $source instanceof Expr\Func;
-                $source = (string) $source;
-            }
-
+            $source = $this->jsonValue($column, $expressionText);
             $identity ??= $source;
             $fields[] = "'" . str_replace("'", "''", $fieldName) . "', " . $source;
         }
@@ -175,15 +168,26 @@ class ObjectColumn extends Column\Select
             throw new RuntimeException('The first nested column must have an ID such as customer_id or project_id.');
         }
 
-        return [
-            'CASE WHEN ' . $identity . ' IS NOT NULL THEN' .
-            ' JSON_OBJECT(' . implode(', ', $fields) . ') ELSE NULLIF(1,1) END',
-            $doctrine,
-        ];
+        return 'CASE WHEN ' . $identity . ' IS NOT NULL THEN'
+            . ' JSON_OBJECT(' . implode(', ', $fields) . ') ELSE NULLIF(1,1) END';
     }
 
-    protected function getUniqueParts(AbstractColumn $column)
+    /**
+     * Preserve nested JSON values and resolve scalar fields in their SQL context.
+     */
+    protected function jsonValue(AbstractColumn $column, callable $expressionText): string
     {
-        return array_pad(explode('_', rtrim($column->getUniqueId(), '_'), 2), 2, '');
+        if ($column instanceof self) {
+            return "JSON_EXTRACT(" . $column->buildJson($expressionText) . ", '$')";
+        }
+
+        $source = $column->getSelectPart1();
+        if (is_string($source)) {
+            $field = $column->getSelectPart2();
+
+            return $field != '' ? ($this->sqlAliases[$source] ?? $source) . '.' . $field : $source;
+        }
+
+        return $expressionText($source);
     }
 }

@@ -16,7 +16,6 @@
 namespace Popov\DatagridBundle\Column;
 
 use Doctrine\Inflector\InflectorFactory;
-use InvalidArgumentException;
 use Popov\DatagridBundle\Type\JsonCollection;
 use RuntimeException;
 use ZfcDatagrid\Column\Type;
@@ -27,7 +26,9 @@ class CollectionColumn extends ObjectColumn
 
     protected $sqlTemplate = '';
 
-    /** Use a plural field name for a collection in the JSON response. */
+    /**
+     * Use a plural field name for a collection in the JSON response.
+     */
     public function setUniqueId($id): self
     {
         [$entityName, $fieldName] = array_pad(explode('_', rtrim($id, '_'), 2), 2, '');
@@ -52,19 +53,6 @@ class CollectionColumn extends ObjectColumn
         return $this->type;
     }
 
-    /** Aggregate the object before the selected query language wraps it. */
-    protected function buildJson(): array
-    {
-        [$sql, $doctrine] = parent::buildJson();
-        if ($doctrine && $this->sqlTemplate) {
-            throw new InvalidArgumentException('A collection SQL template cannot contain Doctrine expressions.');
-        }
-
-        $sql = "CONCAT('[', GROUP_CONCAT(DISTINCT " . $sql . "), ']')";
-
-        return [$this->getSqlWrapped($sql), $doctrine];
-    }
-
     public function setSqlTemplate($sqlTemplate)
     {
         $this->sqlTemplate = $sqlTemplate;
@@ -73,22 +61,18 @@ class CollectionColumn extends ObjectColumn
     }
 
     /**
-     * Insert the aggregate into the caller's SQL subquery.
+     * Aggregate the object and insert it into the configured subquery.
      */
-    private function getSqlWrapped(string $sql): string
+    protected function buildJson(callable $expressionText): string
     {
+        $sql = "CONCAT('[', GROUP_CONCAT(DISTINCT " . parent::buildJson($expressionText) . "), ']')";
         if (!$this->sqlTemplate) {
-            // There is nothing to replace. The nested SQL is prepared on the Table level.
             return $sql;
         }
-
-        if (strpos($this->sqlTemplate, self::COLUMNS_PLACEHOLDER) === false) {
+        if (!str_contains($this->sqlTemplate, self::COLUMNS_PLACEHOLDER)) {
             throw new RuntimeException('The nested SQL template must contain the placeholder ' . self::COLUMNS_PLACEHOLDER);
         }
 
-        // Replace placeholders
-        $sqlWrapped = str_replace(self::COLUMNS_PLACEHOLDER, $sql, $this->sqlTemplate);
-
-        return $sqlWrapped;
+        return str_replace(self::COLUMNS_PLACEHOLDER, $sql, $this->sqlTemplate);
     }
 }
