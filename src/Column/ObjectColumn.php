@@ -43,6 +43,16 @@ class ObjectColumn extends Column\Select
      */
     protected $columns = [];
 
+    private array $sqlAliases = [];
+
+    /** Override the SQL qualifier for fields of this object. */
+    public function setSqlAlias(string $source, string $alias): self
+    {
+        $this->sqlAliases[$source] = $alias;
+
+        return $this;
+    }
+
     /**
      * @return Type\AbstractType
      */
@@ -143,12 +153,18 @@ class ObjectColumn extends Column\Select
 
             $source = $column->getSelectPart1();
             if (is_string($source)) {
-                if ($column->getSelectPart2() != '') {
-                    $source .= '.' . $column->getSelectPart2();
+                $field = $column->getSelectPart2();
+                if ($field != '') {
+                    $source = ($this->sqlAliases[$source] ?? $source) . '.' . $field;
+                }
+            } elseif ($source instanceof Expression) {
+                $source = $source->getExpression();
+                if ($column instanceof self) {
+                    $source = "JSON_EXTRACT($source, '$')";
                 }
             } else {
                 $doctrine = $doctrine || $source instanceof Expr\Select || $source instanceof Expr\Func;
-                $source = $source instanceof Expression ? $source->getExpression() : (string) $source;
+                $source = (string) $source;
             }
 
             $identity ??= $source;
