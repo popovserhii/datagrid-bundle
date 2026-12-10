@@ -6,7 +6,6 @@ use LogicException;
 use Popov\DatagridBundle\DataSource\Remote\Paginator;
 use Popov\DatagridBundle\DataSource\Remote\Request;
 use Popov\DatagridBundle\DataSource\Remote\Response;
-use Symfony\Component\DependencyInjection\ParameterBag\ParameterBagInterface;
 use Symfony\Component\HttpFoundation\Response as HttpResponse;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
 use Symfony\Contracts\HttpClient\ResponseInterface;
@@ -21,22 +20,25 @@ class Remote extends AbstractDataSource
     private const LISTING_TYPE = 'application/vnd.timebase.grid-list+json';
 
     private $httpClient;
-    private $endpoint;
+    private $endpoint = '';
     private $resource;
-    private $token;
+    private $headers = [];
     private $query;
     private $result;
 
-    public function __construct(HttpClientInterface $httpClient, ParameterBagInterface $parameters)
+    public function __construct(HttpClientInterface $httpClient)
     {
         $this->httpClient = $httpClient;
-        $this->endpoint = (string) $parameters->get('elasticsearch_dns');
-        $this->token = (string) $parameters->get('elasticsearch_token');
     }
 
-    public function setResource(string $resource): self
+    /**
+     * Configure the endpoint and headers supplied by the grid caller.
+     */
+    public function setResource(string $endpoint, string $resource, array $headers = []): self
     {
+        $this->endpoint = $endpoint;
         $this->resource = $resource;
+        $this->headers = $headers;
         $this->query = null;
         $this->result = null;
         $this->setPaginatorAdapter(null);
@@ -58,6 +60,7 @@ class Remote extends AbstractDataSource
         if ('' === $this->endpoint) {
             throw new LogicException('Configure the remote datagrid endpoint before enabling this data source.');
         }
+
         $this->query = (new Request())->encode($this);
         $this->result = null;
         $this->setPaginatorAdapter(new Paginator($this));
@@ -75,6 +78,7 @@ class Remote extends AbstractDataSource
         if (null !== $this->result) {
             return $this->result;
         }
+
         $response = $this->request();
         $rows = $response['rows'];
         $total = $response['records'];
@@ -166,17 +170,13 @@ class Remote extends AbstractDataSource
 
         $options = [
             'query' => array_merge($query, $pagination),
-            'headers' => $headers + ['filters' => $filters],
+            'headers' => $headers + ['filters' => $filters] + $this->headers,
             'buffer' => false,
             'timeout' => 30,
             'max_duration' => 120,
             'max_redirects' => 0,
         ];
-        if ('' !== $this->token) {
-            $options['auth_bearer'] = $this->token;
-        }
-
-        return $this->httpClient->request('GET', $this->endpoint . '/api/v1/' . $this->resource, $options);
+        return $this->httpClient->request('GET', $this->endpoint, $options);
     }
 
     private function assertPage(array $response, int $page, int $total): void

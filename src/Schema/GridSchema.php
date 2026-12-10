@@ -23,7 +23,6 @@ use NumberFormatter;
 use Popov\DatagridBundle\Column\ObjectColumn;
 use ReflectionProperty;
 use ZfcDatagrid\Column;
-use ZfcDatagrid\Column\Action\AbstractAction;
 use ZfcDatagrid\Column\Style\AbstractColor;
 use ZfcDatagrid\Column\Style\AbstractStyle;
 use ZfcDatagrid\Datagrid;
@@ -38,6 +37,10 @@ class GridSchema
 {
     private const VERSION = '1.0';
 
+    /** @param array<string, mixed> $parameterMap Default parameters for every Grid schema. */
+    public function __construct(protected array $parameterMap = [])
+    {}
+
     /**
      * @param object $grid A Datagrid or an object exposing getDatagrid().
      *
@@ -47,14 +50,14 @@ class GridSchema
     {
         $datagrid = $this->resolveDatagrid($grid);
         $columns = $this->columns($datagrid->sortColumns());
+        $gridId = $datagrid->getId();
 
-        $parameters = $datagrid->getParameters();
+        $parameters = $this->parameters($datagrid);
         $metadata = $parameters['schema'] ?? [];
 
         $options = $datagrid->getOptions();
         $renderer = $options['settings']['default']['renderer']['http'] ?? null;
         $parameterNames = $options['renderer'][$renderer]['parameterNames'] ?? [];
-        $gridId = $datagrid->getId();
 
         $grid = [
             'id' => $gridId,
@@ -118,6 +121,40 @@ class GridSchema
         }
 
         return $datagrid;
+    }
+
+    protected function parameters($datagrid): array
+    {
+        $gridParameters = $datagrid->getParameters();
+        $parameters = array_replace($this->parameterMap, $gridParameters);
+        $defaultMetadata = $this->parameterMap['schema'] ?? null;
+        $gridMetadata = $gridParameters['schema'] ?? null;
+        if (is_array($defaultMetadata) && is_array($gridMetadata)) {
+            $parameters['schema'] = array_replace($defaultMetadata, $gridMetadata);
+        }
+
+        $targetMap = $parameters['schema']['targets'] ?? null;
+        if (is_array($targetMap)) {
+            $parameters['schema']['targets'] = $this->targets($targetMap, $datagrid->getId());
+        }
+
+        return $parameters;
+    }
+
+    /**
+     * @param array<string, string|list<string>> $targetMap
+     * @return list<string>
+     */
+    protected function targets(array $targetMap, string $gridId): array
+    {
+        $targets = [];
+        foreach ($targetMap as $target => $gridIds) {
+            if (in_array($gridId, (array) $gridIds, true)) {
+                $targets[] = $target;
+            }
+        }
+
+        return $targets;
     }
 
     /**
