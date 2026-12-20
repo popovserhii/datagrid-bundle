@@ -16,6 +16,7 @@
 namespace Popov\DatagridBundle;
 
 use Exception;
+use LogicException;
 use Popov\DatagridBundle\Renderer\Json\Renderer as JsonRenderer;
 use ZfcDatagrid\Datagrid;
 use ZfcDatagrid\DataSource\DataSourceInterface;
@@ -66,7 +67,7 @@ trait GridTrait
     {
         $renderer = $this->datagrid->getRenderer();
         if ($formatted && !$renderer instanceof JsonRenderer) {
-            throw new \LogicException('Formatted grid rows require the JSON renderer.');
+            throw new LogicException('Formatted grid rows require the JSON renderer.');
         }
         $this->datagrid->setDataPreparationEnabled(!$formatted);
         if ($renderer instanceof JsonRenderer) {
@@ -74,6 +75,13 @@ trait GridTrait
         }
 
         return $this;
+    }
+
+    /** Replace the renderer's default filters with the projected rules. */
+    public function applyFilters(GridFilterProjection $projection): void
+    {
+        $renderer = $this->datagrid->getRenderer();
+        $renderer->setFilters($renderer->prepareFilters($projection->process()));
     }
 
     /**
@@ -134,14 +142,15 @@ trait GridTrait
         }
 
         // Format the data - Translate - Replace - Date / time / datetime - Numbers - ...
-        $preparator = new PrepareData($data, $datagrid->getColumns());
+        $columns = $datagrid->getColumns();
+        $preparator = new PrepareData($data, $columns);
         $preparator->setRendererName($datagrid->getRendererName());
         //$preparator->prepare();
         //$dataRaw = $preparator->getData();
         $dataRaw = $preparator->getData();
 
         // Prepare an acceptable JSON structure
-        return $renderer->setData($dataRaw)->getData();
+        return $renderer->setColumns($columns)->setData($dataRaw)->getData();
     }
 
     public function render(): array

@@ -138,7 +138,7 @@ class GridFilterProjection
             'callback' => null
         ];
 
-        return (bool) $this->process();
+        return (bool) $this->processFilters($this->gridFilter->getFilters());
     }
 
     /**
@@ -202,7 +202,9 @@ class GridFilterProjection
         $renderer = $this->getRenderer();
 
         // Apply filters
-        $filters = FilterHelper::merge($this->process(), $this->newFilters);
+        //$filters = FilterHelper::merge($this->process(), $this->newFilters);
+        $filters = $this->process();
+
         $filterGroup = $renderer->setIgnoredGroupsBy($this->ignoredGroupsBy)
             ->prepareFilters($filters);
 
@@ -235,9 +237,9 @@ class GridFilterProjection
      * Prepare and apply filters to DataSource without data retrieving.
      *
      * Important: use this method separately of DataGrid.
-     * It means that use should this method only if you want to apply filters to DataSource that is used without Datagrid,
+     * It means that you should use this method only if you want to apply filters to DataSource that is used without DataGrid,
      * otherwise use GridTrait::executeDataSource().
-     * Ignoring this note leads to applying filters to DataSource twice.
+     * Ignoring this note leads to applying filters to DataSource twice!
      *
      * @param mixed $dataSource
      *
@@ -267,7 +269,8 @@ class GridFilterProjection
         $renderer = $this->getRenderer();
 
         // Apply filters
-        $filters = FilterHelper::merge($this->process(), $this->newFilters);
+        //$filters = FilterHelper::merge($this->process(), $this->newFilters);
+        $filters = $this->process();
 
         $filterGroup = $renderer->setIgnoredGroupsBy($this->ignoredGroupsBy)
             ->prepareFilters($filters);
@@ -279,7 +282,10 @@ class GridFilterProjection
 
     public function process()
     {
-        return $this->processFilters($this->gridFilter->getFilters());
+        $filters = $this->processFilters($this->gridFilter->getFilters());
+        $filters = FilterHelper::merge($filters, $this->newFilters);
+
+        return $filters;
     }
 
     protected function processFilters($rawFilters)

@@ -36,8 +36,12 @@ class GridSchemaGetListAction
 
         $schemas = [];
         foreach ($grids as $gridClass) {
-            $grid = $this->container->get($gridClass)->init()->getDatagrid();
-            $schemas[$grid->getId()] = $this->gridSchema->create($grid);
+            $grid = $this->container->get($gridClass)->init();
+            if (is_callable([$grid, 'addExtraColumns'])) {
+                $grid->addExtraColumns();
+            }
+
+            $schemas[$grid->getDatagrid()->getId()] = $this->gridSchema->create($grid);
         }
 
         return new JsonResponse(['data' => $schemas], Response::HTTP_OK, ['Cache-Control' => 'no-store']);

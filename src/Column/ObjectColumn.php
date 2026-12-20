@@ -24,6 +24,10 @@ use ZfcDatagrid\Column\Type;
 
 class ObjectColumn extends Column\Select
 {
+    public const COLUMNS_PLACEHOLDER = ':columnConcatenated:';
+
+    protected $sqlTemplate = '';
+
     /**
      * Column position in a response
      *
@@ -78,6 +82,14 @@ class ObjectColumn extends Column\Select
     public function setSqlAlias(string $source, string $alias): self
     {
         $this->sqlAliases[$source] = $alias;
+
+        return $this;
+    }
+
+    /** Wrap the column's JSON value in a custom SQL expression or subquery. */
+    public function setSqlTemplate($sqlTemplate)
+    {
+        $this->sqlTemplate = $sqlTemplate;
 
         return $this;
     }
@@ -145,10 +157,24 @@ class ObjectColumn extends Column\Select
         return JsonExpression::wrap($this->buildJson(...));
     }
 
+    /** Apply the template once, after any collection aggregation. */
+    protected function buildJson(callable $expressionText): string
+    {
+        $sql = $this->buildJsonValue($expressionText);
+        if (!$this->sqlTemplate) {
+            return $sql;
+        }
+        if (!str_contains($this->sqlTemplate, self::COLUMNS_PLACEHOLDER)) {
+            throw new RuntimeException('The nested SQL template must contain the placeholder ' . self::COLUMNS_PLACEHOLDER);
+        }
+
+        return str_replace(self::COLUMNS_PLACEHOLDER, $sql, $this->sqlTemplate);
+    }
+
     /**
      * Build the JSON object from the fields declared on this column.
      */
-    protected function buildJson(callable $expressionText): string
+    protected function buildJsonValue(callable $expressionText): string
     {
         $fields = [];
         $identity = null;

@@ -17,15 +17,10 @@ namespace Popov\DatagridBundle\Column;
 
 use Doctrine\Inflector\InflectorFactory;
 use Popov\DatagridBundle\Type\JsonCollection;
-use RuntimeException;
 use ZfcDatagrid\Column\Type;
 
 class CollectionColumn extends ObjectColumn
 {
-    const COLUMNS_PLACEHOLDER = ':columnConcatenated:';
-
-    protected $sqlTemplate = '';
-
     /**
      * Use a plural field name for a collection in the JSON response.
      */
@@ -53,26 +48,9 @@ class CollectionColumn extends ObjectColumn
         return $this->type;
     }
 
-    public function setSqlTemplate($sqlTemplate)
+    /** Aggregate the objects before applying the collection's SQL template. */
+    protected function buildJsonValue(callable $expressionText): string
     {
-        $this->sqlTemplate = $sqlTemplate;
-
-        return $this;
-    }
-
-    /**
-     * Aggregate the object and insert it into the configured subquery.
-     */
-    protected function buildJson(callable $expressionText): string
-    {
-        $sql = "CONCAT('[', GROUP_CONCAT(DISTINCT " . parent::buildJson($expressionText) . "), ']')";
-        if (!$this->sqlTemplate) {
-            return $sql;
-        }
-        if (!str_contains($this->sqlTemplate, self::COLUMNS_PLACEHOLDER)) {
-            throw new RuntimeException('The nested SQL template must contain the placeholder ' . self::COLUMNS_PLACEHOLDER);
-        }
-
-        return str_replace(self::COLUMNS_PLACEHOLDER, $sql, $this->sqlTemplate);
+        return "CONCAT('[', GROUP_CONCAT(DISTINCT " . parent::buildJsonValue($expressionText) . "), ']')";
     }
 }
