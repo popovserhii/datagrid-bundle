@@ -25,10 +25,7 @@ use Psr\Http\Message\ServerRequestInterface;
 
 trait GridTrait
 {
-    /**
-     * @var Datagrid
-     */
-    protected $datagrid;
+    protected Datagrid $datagrid;
 
     abstract public function init();
 
@@ -77,7 +74,9 @@ trait GridTrait
         return $this;
     }
 
-    /** Replace the renderer's default filters with the projected rules. */
+    /**
+     * Replace the renderer's default filters with the projected rules.
+     */
     public function applyFilters(GridFilterProjection $projection): void
     {
         $renderer = $this->datagrid->getRenderer();
