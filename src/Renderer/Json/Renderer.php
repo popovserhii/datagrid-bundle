@@ -15,6 +15,8 @@
 
 namespace Popov\DatagridBundle\Renderer\Json;
 
+use LogicException;
+use Popov\DatagridBundle\Column\ObjectColumn;
 use stdClass;
 use ZfcDatagrid\Filter;
 use ZfcDatagrid\FilterGroup;
@@ -23,19 +25,9 @@ use ZfcDatagrid\Column;
 
 class Renderer extends JqGrid\Renderer
 {
-    private $dataFormatted = false;
+    protected $dataFormatted = false;
 
-    public function setDataFormatted(bool $formatted): self
-    {
-        $this->dataFormatted = $formatted;
-
-        return $this;
-    }
-
-    public function isDataFormatted(): bool
-    {
-        return $this->dataFormatted;
-    }
+    protected array $nestedFilterColumns = [];
 
     /**
      * Available filters.
@@ -220,11 +212,7 @@ class Renderer extends JqGrid\Renderer
                 $filterGroup->setCondition($value);
             } elseif ($value && $key === 'rules') {
                 foreach ($value as $rule) {
-                    //$uniqueId = str_replace('.', '_', $rule['field']);
-                    //[$tableAlias, $columnName] = explode('.', $rule['field']);
-                    //$column = $this->getColumn($uniqueId) ?: $this->createColumn($columnName, $tableAlias);
-
-                    $column = $this->getColumnByName($rule['field']);
+                    $column = $this->nestedFilterColumns[$rule['field']] ?? $this->getColumnByName($rule['field']);
                     $column->setFilterDefaultOperation(self::MATCHING_OPERATORS[$rule['op']]);
 
                     $filter = $this->createFilter($column, $rule['data']);
@@ -325,4 +313,78 @@ class Renderer extends JqGrid\Renderer
             'records' => $this->getPaginator()->getTotalItemCount(),
         ];
     }
+
+    public function setDataFormatted(bool $formatted): self
+    {
+        $this->dataFormatted = $formatted;
+
+        return $this;
+    }
+
+    public function isDataFormatted(): bool
+    {
+        return $this->dataFormatted;
+    }
+
+    /** Keep nested filter expressions separate from the columns rendered in each row. */
+    public function setColumns(array $columns): self
+    {
+        parent::setColumns($columns);
+
+        $this->nestedFilterColumns = [];
+        foreach ($this->getColumns() as $column) {
+            if ($column instanceof ObjectColumn) {
+                $this->indexNestedFilters($column);
+            }
+        }
+
+        return $this;
+    }
+
+    /**
+     * Resolve nested filter fields using their original column definitions.
+     *
+     * Consider a Grid with a nested collection of tags, where the tag alias
+     * exists only inside the subquery that builds the JSON collection.
+     *
+     *   (new Select('id', 'tag'))->setFilterSelectExpression('articleTag.tag_id')
+     *
+     * Given the filter {"field":"tag.id","op":"eq","data":"7"},
+     * getColumnByName() would create a new Select and lose the expression,
+     * producing WHERE tag.id = 7 (unknown column).
+     *
+     * Reusing the nested Select allows the outer query to use the foreign key
+     * directly, without an additional JOIN to the tag table.
+     *
+     *   SELECT article.id, (SELECT ... FROM tag ...) AS tags
+     *   FROM article
+     *   LEFT JOIN article_tag AS articleTag ON articleTag.article_id = article.id
+     *   WHERE articleTag.tag_id = 7
+     *
+     * Remote data sources still receive the original filter field tag.id.
+     */
+    private function indexNestedFilters(ObjectColumn $parent): void
+    {
+        foreach ($parent->getColumns() as $column) {
+            if ($column instanceof ObjectColumn) {
+                $this->indexNestedFilters($column);
+                continue;
+            }
+
+            if (!$column instanceof Column\Select || !$column->hasFilterSelectExpression() || !$column->isUserFilterEnabled()) {
+                continue;
+            }
+
+            $field = $column->getMnemonicId();
+            if ($this->getColumn($this->actualizeUniqueId($field))) {
+                continue;
+            }
+            if (isset($this->nestedFilterColumns[$field])) {
+                throw new LogicException('Ambiguous nested filter field: ' . $field);
+            }
+
+            $this->nestedFilterColumns[$field] = $column;
+        }
+    }
+
 }
